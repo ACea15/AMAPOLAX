@@ -1,0 +1,4 @@
+[submodule "external/valax"]
+	path = external/valax
+	url = https://github.com/ACea15/VALAX.git
+	branch = main
