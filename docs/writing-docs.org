@@ -1,0 +1,304 @@
+#+title: Writing docs
+#+startup: content
+
+How to write documentation in this repo. The /rules/ live in =AGENTS.md= §6–§7; this file is the
+handbook. Where the two disagree, =AGENTS.md= wins. Tell someone, because they should not disagree.
+
+* Why this matters more than usual here
+
+Agents write most of this codebase by reading instructions. So a doc is not a report on finished
+work. It is an input to the next change. A wrong doc does not mislead a reader next quarter. It
+misleads the next commit.
+
+That gives the three principles their teeth:
+
+*Docs guide the code.* Before you change a module, read the note that explains it. Before you
+change a convention, read =docs/CONVENTIONS.org=. Then don't change it: that needs approval.
+
+*A code change without its doc change is incomplete.* This is not a ritual. We enforce it by
+construction where we can. Docs contain no hand-copied code, so docs move when the code moves. When
+they can't, the build fails.
+
+*Short and correct beats long and complete.* Nobody trusts a long page, and an untrusted page is
+a liability. When a note outgrows its page, split it or cut it. Never append.
+
+** Three readers, one set of files
+
+| Reader      | Reads                                          | Starts at       |
+|-------------+------------------------------------------------+-----------------|
+| Users       | The published site                             | =docs/index.md= |
+| Maintainers | Repo files, code and docs side by side (Emacs) | =docs/notes/=   |
+| Agents      | Repo files, through grep, file reads and LSP   | =AGENTS.md=     |
+
+Agents never read the site. What helps them is the repo: clear names, docstrings, conventions and
+short notes they can grep. Write for that, and the site follows.
+
+* What goes where
+
+| Path                     | Format               | Contents                                               | Budget           |
+|--------------------------+----------------------+--------------------------------------------------------+------------------|
+| =AGENTS.md=              | Markdown, root       | Map, commands, rules for agents                        | 1 page           |
+| =docs/notes/=            | Markdown, published  | One concept, one page, promised correct                | ≤ 600 words      |
+| =docs/reference/=        | Generated, published | API from docstrings. Never edit by hand                | n/a              |
+| =docs/adr/=              | org, internal        | Why a choice was made, five lines                      | ≤ 300 words      |
+| =docs/CONVENTIONS.org=   | org, internal        | Units, signs, definitions. Frozen                      | 2 lines per term |
+| =docs/writing-docs.org=  | org, internal        | This handbook                                          | ≤ 2,000 words    |
+| =MILESTONES.org=         | org, root            | History and plans                                      | n/a              |
+| =lab/=                   | org, root            | Derivations, dead ends, logs. Unmaintained by contract | none             |
+
+Budgets count prose only. Code blocks and tables are excluded.
+
+The split is simple: what users read is Markdown, because the site builds from it. What we read
+internally is org. Agents read org files as plain text, so internal org docs work for them too.
+
+A =lab/= note graduates by being *moved* into =docs/notes/= and rewritten to the standard below.
+Never copy it.
+
+Do not create new top-level docs files without asking. No =SUMMARY.md=, =NOTES.md= or
+=OVERVIEW.md=: they duplicate what exists and nobody maintains them.
+
+** CONVENTIONS.org is the glossary
+
+One word, one meaning. If "position" means target exposure in units of the base asset, it means
+that everywhere: in code, notes, docstrings and agent prompts. Each entry is two lines at most and
+names the code that implements it:
+
+#+begin_src org
+- Fill :: Execution of an order at a price and quantity. =amapolax.exec.Fill=
+- Timestamp :: UTC, integer nanoseconds since epoch. Column =ts_ns=.
+#+end_src
+
+When you need a new term, propose it. Do not invent a synonym.
+
+* Anatomy of a note
+
+One page, at most 600 words. Four parts, in this order:
+
+1. *Intuition*: what the thing is, in plain words, before any notation.
+2. *The equation*: the one that matters, with its symbols defined.
+3. *Where it lives in the code*: a =snippets= include of the lines that implement it.
+4. *One reference*: a paper, a chapter, or both. One, not a bibliography.
+
+Notes are Markdown. Put detail that most readers skip in a collapsible block:
+
+#+begin_src markdown
+??? note "Derivation"
+    The steps from the objective to the clipped form.
+#+end_src
+
+Then link the note from the docstring of the code it describes, so the pointer works in both
+directions. A note that nothing links to will not be read. Use a plain repo path, because agents
+grep for it:
+
+#+begin_src python
+"""Episode accounting.
+
+Owns: P&L, fees, position bookkeeping.
+Does not own: order routing (see amapolax.exec), sizing (see amapolax.risk).
+Rules: no lookahead; fees apply at fill time (ADR 0007).
+
+See docs/notes/accounting.md.
+"""
+#+end_src
+
+Keep the labels exact (=Owns:=, =Does not own:=, =Rules:=). Tools may parse them later.
+
+* Anatomy of an ADR
+
+Five lines. Write it when you make the choice, not after.
+
+#+begin_src org
+,#+title: 0007 Fees apply at fill time
+- Status :: Accepted
+- Context :: Fees at order time double-count cancelled orders.
+- Decision :: Accounting charges fees when a fill arrives.
+- Consequences :: Backtests and live trading share one fee path. Do not change without a new ADR.
+#+end_src
+
+Never edit an accepted ADR. Write a new one and set the old status to =Superseded by NNNN=.
+
+* Code in docs
+
+Never paste code. Three mechanisms keep the page honest. Pick by what the reader needs:
+
+| The reader needs                         | Use                                                      |
+|------------------------------------------+----------------------------------------------------------|
+| How to call a function or class          | ~::: amapolax.env.accounting.terminal_pnl~ (mkdocstrings) |
+| A link to a symbol in prose              | ~[terminal_pnl][amapolax.env.accounting.terminal_pnl]~ (autorefs) |
+| The exact lines under discussion         | ~--8<--~ with section markers (snippets)                 |
+| Config or other non-Python files         | ~--8<--~ (snippets)                                      |
+| A number, plot or table from the library | ~markdown-exec~ block                                    |
+
+mkdocstrings works on whole objects and needs the full dotted path. Snippets paste raw lines,
+which can be part of a function or a file of any type.
+
+** Live code
+
+Include a marked section of the real file in a note:
+
+#+begin_src markdown
+--8<-- "src/amapolax/env/accounting.py:pnl"
+#+end_src
+
+with markers in the source:
+
+#+begin_src python
+def terminal_pnl(positions, prices, fees):
+    """Return episode P&L in quote currency. See docs/notes/accounting.md."""
+    # --8<-- [start:pnl]
+    gross = (positions[:-1] * (prices[1:] - prices[:-1])).sum()
+    net = gross - fees.sum()
+    # --8<-- [end:pnl]
+    return net
+#+end_src
+
+Mark the lines that carry the idea, not the whole function. For a whole function, use ~:::~.
+
+Marker names are API. Docs depend on them, so renaming one is a breaking change. Name them for the
+concept (~:pnl~, ~:stop-gradient-boundary~), not for the function. Keep them to the few places that
+matter for teaching. A marker also tells an agent that a doc depends on these lines, so it knows
+to check that doc when it changes them.
+
+Set ~check_paths: true~. Then a deleted marker fails the build. Without it, the page renders a
+silent hole.
+
+** Live output
+
+~markdown-exec~ blocks import the library and run at build time. Rules:
+
+- Import the public API. Never reimplement a formula "for clarity". That is a second source of
+  truth, and it will drift.
+- Seed everything. An unseeded block makes every rebuild produce a different page.
+- Stay fast and CPU-only: seconds, not minutes.
+- Nothing heavy runs at build time. Read training results and benchmark numbers from a committed
+  run folder, then plot them. *A number on the site must be the number the tests verified*,
+  produced by the same code path.
+
+The payoff: the docs build in CI is an integration test of the public API. A renamed function
+breaks the docs loudly. It does not leave a plausible, wrong example on the site.
+
+* Prose drift
+
+Snippets fix code drift, not prose drift. The included code is live. The paragraph that says "we
+clip the ratio at 0.2" is not. So:
+
+- Write prose about /why/. It changes rarely.
+- Where a value matters, print it from the code. Do not retype it:
+
+  #+begin_src markdown
+  ```python exec="on"
+  from amapolax.algos.ppo import PPOConfig
+  print(f"The ratio is clipped at {PPOConfig().clip_eps}.")
+  ```
+  #+end_src
+
+- State what is true now. History goes in =MILESTONES.org=, decisions in =docs/adr/=.
+
+* Style
+
+Based on ASD-STE100, without its approved-word dictionary. Domain terms count as technical names.
+
+- Put the answer first. The first two sentences must be enough for a reader who stops there.
+- Max 20 words per sentence in procedures, 25 in descriptions.
+- One instruction per sentence, in the imperative: "Run the backtest."
+- Active voice. Max six sentences per paragraph.
+- Use =CONVENTIONS.org= terms exactly. No synonyms.
+- No phrasal verbs: "set up" → "configure", "find out" → "determine".
+- Prefer a table, list or code block to a paragraph.
+- No filler: "it's important to note", "comprehensive", "robust", "leverage", "this section
+  describes".
+
+Notes and ADRs need reasoning ("because", "unless"), so keep normal prose there under the sentence
+limits. Apply the full style to procedures and =AGENTS.md=.
+
+** Keeping agent drafts short
+
+Agents write long by default. Limits work. Good intentions do not.
+
+- The budgets in [[*What goes where][What goes where]] are hard limits. CI checks them.
+- Templates (note, ADR, convention entry) leave no room for padding.
+- After an agent drafts a page, ask: "Cut this by 40% without losing anything a reader acts on."
+- When you edit an agent's page by hand, record why as a new rule in =AGENTS.md= §6. The rules
+  then converge on your taste.
+
+* Navigating the code
+
+Docs carry meaning. They should not carry structure that tools can derive.
+
+| Relation             | Examples                                | Source                                 |
+|----------------------+-----------------------------------------+----------------------------------------|
+| Structural           | Definitions, references, imports, types | pyrefly (LSP) and grep                 |
+| Semantic             | Ownership, rules, meaning, why          | Docstrings, =CONVENTIONS.org=, ADRs    |
+| Allowed dependencies | Layers, forbidden imports               | import-linter contracts, checked in CI |
+
+Never hand-write a map of structural relations. It goes stale, and agents trust stale maps.
+
+** pyrefly
+
+One type checker and language server, at one pinned version, everywhere:
+
+| Where       | How                                                                |
+|-------------+--------------------------------------------------------------------|
+| Project     | Dev dependency in =pyproject.toml=, config in ~[tool.pyrefly]~     |
+| Emacs       | eglot or lsp-mode, server command ~pyrefly lsp~                    |
+| Claude Code | LSP plugin from the ~pyrefly-org/pyrefly-lsp-claude-plugin~ marketplace |
+| CI          | ~pyrefly check~                                                    |
+
+#+begin_src toml
+[tool.pyrefly]
+project-includes = ["src", "tests"]
+python-version = "3.12"
+#+end_src
+
+- Run ~pyrefly init~ to generate the starting config.
+- Add type hints to all public functions and classes. They make navigation and diagnostics exact.
+- Create =.venv= before you start an agent session. An LSP plugin may not pick up a later venv.
+- Cloud agent sessions do not start LSP plugins. There, agents depend on grep and docstrings, which
+  is one more reason to keep docstrings current.
+
+** import-linter
+
+import-linter turns the architecture into a contract that CI checks:
+
+#+begin_src toml
+[[tool.importlinter.contracts]]
+name = "Research code never imports live trading"
+type = "forbidden"
+source_modules = ["amapolax.env", "amapolax.algos", "amapolax.backtest"]
+forbidden_modules = ["amapolax.live"]
+#+end_src
+
+A contract change needs an ADR. Never add ~ignore_imports~ to make CI pass.
+
+** Grow the map from real confusion
+
+- If an agent searches the wrong place twice, add one line to the =AGENTS.md= map.
+- If it rediscovers a rule twice, put the rule in the module docstring.
+- Later, if sessions spend much time searching, generate a codemap from the AST and the docstring
+  labels. Never write it by hand.
+
+* Quality gates
+
+The build fails when docs and code disagree. These run in CI on every pull request:
+
+| Check                                  | Fails when                                                 |
+|----------------------------------------+------------------------------------------------------------|
+| Strict docs build, ~check_paths: true~ | A link, cross-reference, snippet path or marker is broken  |
+| ~markdown-exec~ blocks                 | A block raises, because the public API changed             |
+| ~pytest~ on Markdown code blocks       | An example in a note fails                                 |
+| Word-budget script (=.md= and =.org=)  | A page is over its budget                                  |
+| Vale (=.md= and =.org=)                | Banned phrases, long sentences, passive voice              |
+| ~pyrefly check~                        | A type error appears                                       |
+| ~lint-imports~                         | Code breaks a dependency contract                          |
+
+Vale reads org natively and skips code blocks. Include =*.org= in =.vale.ini=, so internal docs
+follow the same style as published ones.
+
+The site builds with Zensical, which reads =mkdocs.yml=. It builds only the Markdown. Before you
+add a plugin, check Zensical's compatibility list. Generate =llms.txt= for external AI tools as a
+step after the build.
+
+* Deleting
+
+Deletion is maintenance, not loss. At the end of each milestone, delete what has gone stale. Do not
+annotate it. =git log= remembers; the site shouldn't.

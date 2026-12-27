@@ -1,0 +1,118 @@
+[project]
+name = "amapolax"
+version = "0.0.1"
+description = "Algorithmic MArket POLicies in jAX — learned hedging policies on the VALAX differentiable pricer"
+requires-python = ">=3.12"
+
+# Core: what src/amapolax imports today. VALAX comes from the git submodule at
+# external/valax — see [tool.uv.sources]; its version is the submodule commit.
+dependencies = [
+    "valax",
+    "jax",
+    "equinox",      # networks, pytree modules
+    "optax",        # optimisers
+    "jaxtyping",    # array shape annotations
+    "numpy",
+    "pyyaml",       # experiment configs
+]
+
+[tool.uv.sources]
+valax = { path = "external/valax", editable = true }
+
+[project.optional-dependencies]
+
+# Tests, lint, types. gymnax lives here: used only in tests/convergence to validate
+# our RL implementations on classic control. Not imported by src/.
+dev = [
+    "pytest",
+    "pytest-xdist",
+    "hypothesis",
+    "ruff",
+    "pyrefly",        # type checker and LSP, same engine in editor and CI
+    "import-linter",  # architecture as contracts; `lint-imports`
+    "gymnax",
+]
+
+# Plotting and run analysis. Kept out of dev so CI stays lean.
+analysis = [
+    "matplotlib",
+    "polars",
+]
+
+# Site toolchain. Not installed by default: the site matters from the write-up
+# milestone onward. Vale is a binary, installed separately, not from PyPI.
+docs = [
+    "zensical",
+    "markdown-exec",          # executed code blocks
+    "pymdown-extensions",     # snippets: --8<-- includes of real source
+    "mkdocstrings[python]",   # docs/reference/ generated from docstrings
+    "mkdocs-autorefs",        # [symbol][dotted.path] cross-references
+    "pytest-markdown-docs",   # Markdown examples run as tests
+]
+
+# SDE solvers for the realistic-market-model milestone. Declared early so the
+# choice is recorded; do NOT import until that milestone (ROADMAP direction §7).
+sde = [
+    "diffrax",
+    "optimistix",   # calibration: least squares / root finding, differentiable
+    "lineax",
+]
+
+# Third-party RL implementations used ONLY as cross-checks: our PPO must reach the
+# same scores as these on the same environments. Install in a SEPARATE venv — their
+# pins (flax, chex, hydra, …) should never constrain our main environment.
+# rejax is on PyPI; Stoix is git-only. Neither is ever imported by src/.
+rl-ref = [
+    "rejax",
+    # "stoix @ git+https://github.com/EdanToledo/Stoix@<pin-a-sha>",
+]
+
+# Off-policy replay buffers — only if we get as far as SAC/TD3. Not before.
+offpolicy = [
+    "flashbax",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/amapolax"]
+
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "slow: known-answer convergence tests; run before closing a milestone",
+    "ref: cross-checks against third-party implementations; needs the rl-ref venv",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "NPY"]
+
+[tool.ruff.lint.per-file-ignores]
+# jaxtyping annotations read as unused-import to some rules
+"src/amapolax/**" = ["F722"]
+
+[tool.pyrefly]
+project-includes = ["src", "tests"]
+project-excludes = ["external", "runs", "data", "notebooks", "lab", "**/.*"]
+python-version = "3.12"
+
+# VALAX and the JAX stack ship partial or no type information. Missing stubs say
+# nothing about our code, and the noise drowns the errors that do.
+ignore-missing-imports = ["valax", "jax", "jaxlib", "equinox", "optax", "gymnax"]
+
+# Only our own directives silence an error: a bare `# type: ignore` does nothing here,
+# so a suppression has to be written deliberately. Name the kind it silences —
+# `# pyrefly: ignore[bad-return]` — and `make suppressions` fails on bare ones.
+enabled-ignores = ["pyrefly"]
+
+[tool.pyrefly.errors]
+# Start at the defaults. Downgrade a kind only once it has proved noisy against an
+# untyped dependency, one kind at a time, with the reason in docs/adr/.

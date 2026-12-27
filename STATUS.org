@@ -1,0 +1,10 @@
+#+TITLE: AMAPOLAX — Status
+# The present, at most ten lines below. OVERWRITE it, never append: history lives in
+# MILESTONES.org and plans live in ROADMAP.org. Read this first, update it before finishing.
+
+Milestone: M0 — RL and control on problems with known answers (see ROADMAP.org)
+Updated:   2026-12-27 · amapolax no commits yet · valax not added yet
+Landed:    nothing — seed docs and tooling config only
+Doing:     repo setup: first commit, VALAX submodule
+Next:      resolve contradictions between seed docs; then package skeleton and seeding
+Blocked:   nothing

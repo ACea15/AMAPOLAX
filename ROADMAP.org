@@ -1,0 +1,176 @@
+#+TITLE: AMAPOLAX — Roadmap
+#+SUBTITLE: Algorithmic MArket POLicies in jAX
+#+STARTUP: overview
+#+TODO: TODO NEXT DOING | DONE
+
+* Vision
+
+Learned hedging and trading policies on top of VALAX, an external, already-validated
+differentiable pricer in JAX.
+
+Hedging under transaction costs is a *stochastic control problem*: state (spot, position,
+time to maturity), control (how much to trade), objective (a convex risk measure of terminal
+P&L). Every arm below solves that same problem. They differ only in what each is allowed to
+exploit — the model, its gradients, or neither.
+
+The research question: *what is differentiability worth?* Arms C and D answer it; A and B are
+the references that make the answer trustworthy.
+
+* The four arms
+
+** A — Analytic baseline
+VALAX delta, and a Whalley–Wilmott no-trade band. No learning. The classical "strategy from
+the pricing engine", and the floor both learned arms must clear once costs are on.
+
+** B — Stochastic control
+Dynamic programming / HJB on a discretised state space: the *exact* optimum under our cost
+model and utility, wherever the state space is small enough to grid
+(Davis–Panas–Zariphopoulou; the no-trade band emerges as a free boundary).
+Two uses beyond being a baseline: an oracle to validate C and D against, and a value
+function V(S, position, t) to check D's learned critic against.
+Its limit — the curse of dimensionality — is the argument for C and D existing at all.
+
+** C — Pathwise policy (deep hedging)
+A learned network trained by backpropagating a risk measure of terminal P&L through the
+whole environment. Uses the model *and* its gradients.
+
+** D — RL policy
+The same network, same environment, gradients cut at the environment boundary, trained by
+policy gradient (REINFORCE → PPO). Uses neither the model nor its gradients; the environment
+could be a closed binary.
+
+** Invariant
+C and D must differ in exactly one respect: ~stop_gradient~ on environment outputs.
+Same market model, same costs, same risk measure, same seeds, same network. Tested.
+
+* Architecture
+
+#+begin_example
+            policy π_θ
+                │ action = target position
+                ▼
+┌────────────────────────────────────────────┐
+│  ENVIRONMENT   (all JAX, all differentiable)│
+│                                             │
+│  market model   →  price path S_t           │
+│  VALAX          →  price, delta, vega       │
+│  accounting     →  cash, costs, position    │
+└────────────────────────────────────────────┘
+                │ obs, reward
+                ▼
+          terminal P&L  →  risk measure ρ
+
+  arm C: ∂ρ/∂θ flows back through the whole box
+  arm D: stop_gradient at the box's edge; gradient only from log π
+  arms A, B: no θ — closed form, or dynamic programming on a grid
+#+end_example
+
+* NEXT M0 — RL and control, from scratch, on problems with known answers
+:PROPERTIES:
+:scope: no finance, no VALAX
+:END:
+
+Learn the subject and build the machinery on problems whose optimum is known analytically.
+Nothing here touches a pricer, an option or a market. The point is that when a learned policy
+later underperforms on hedging, we already know the algorithms work — so the surprise is about
+hedging, not about our PPO.
+
+Written from scratch (AGENTS.md §1, goal B): no RL framework supplies the algorithms. Third-party
+implementations are cross-checks only (ROADMAP: they live in their own virtualenv).
+
+** Build
+- Package skeleton, ~pyproject.toml~, ~Makefile~, lint and test commands.
+- ~utils/seeding.py~: every PRNG key derives from one root key.
+- ~train/rl/toy_envs.py~: Gaussian bandit, scalar LQR, both with analytic optima. Pure
+  functional, ~gymnax~-shaped interface (~reset(key)~ / ~step(key, state, action)~) so a
+  third-party algorithm can be pointed at them unchanged.
+- ~policies/mlp.py~: a Gaussian policy — mean and log-std written out by hand, not pulled from
+  a distributions library. The log-density is the thing being learned about.
+- ~train/rl/reinforce.py~: the score-function estimator, then a baseline for variance reduction.
+- ~train/rl/ppo.py~: actor–critic, GAE, clipped objective.
+- ~train/pathwise.py~ (minimal): backprop through the LQR dynamics. Ten lines of simulator, and
+  it makes M0 a miniature of the whole project — same problem, known optimum, two training
+  paradigms, gradients on versus gradients off.
+
+** Exit tests
+- REINFORCE recovers the Gaussian bandit's optimal mean action.
+- REINFORCE *and* PPO recover the analytic Riccati feedback gain on scalar LQR.
+- The pathwise trainer recovers the same gain, and its gradient has visibly lower variance than
+  the score-function estimator on the same problem — plotted, not asserted in prose.
+- PPO reaches the usual scores on CartPole and Pendulum (via ~gymnax~, dev-only).
+- Cross-check: PPO matches ~rejax~ on the same environments and sample budget, within confidence
+  intervals over ≥5 seeds.
+- ~stop_gradient~ discipline: the RL losses have exactly zero gradient w.r.t. environment
+  parameters. This is the invariant the whole benchmark rests on; it starts here, on toys.
+- Conformance: our environments satisfy the declared interface.
+- Same root key ⇒ identical results on a repeat run.
+
+** Deliverables
+- Notes in ~docs/notes/~, written as the concepts arrive, not retrofitted:
+  ~control-rl-rosetta.org~ (first), ~mdp-basics.org~, ~policy-gradients.org~,
+  ~score-vs-pathwise.org~, ~gae.org~, ~ppo.org~.
+- ~docs/adr/0001-rl-tooling.org~ — algorithms written here, references pinned and
+  vendored read-only, environment interface gymnax-shaped so third-party algorithms can run
+  against ours.
+- ~STATUS.org~ — started.
+
+** Open
+Nothing blocking. M0 needs no VALAX, no market data and no hardware beyond a laptop.
+
+* Direction after M0
+
+Per AGENTS.md §5, only the current milestone is specified. The next one is written here, with
+explicit exit tests, when M0 closes. The order below is direction, not specification.
+
+1. *VALAX connection.* ~pricing/protocol.py~ — the smallest surface arms A–D need — and the
+   adapter against VALAX's real API. Not a validation of VALAX, which is validated upstream:
+   what gets tested is our wiring (declared shapes, ~jit~/~vmap~ agreeing with a Python loop,
+   autodiff derivatives against finite differences, gradients non-zero and finite), plus a
+   contract test pinned to the submodule commit. *Open:* VALAX's actual API surface — ask
+   before designing the protocol around a guess.
+2. *Environment, accounting, arm A.* Market model, P&L accounting, causal features, delta and
+   band baselines, metrics. Plus a slow reference implementation to test the fast one against.
+3. *Arm C.* Risk measures, the pathwise trainer grown up from its LQR form. Known answer: zero
+   costs ⇒ recovers VALAX delta.
+4. *Arm B.* DP oracle for the with-costs case; validate C against it; a no-trade band to compare
+   with Whalley–Wilmott in the small-cost limit.
+5. *Arm D on hedging.* PPO against the same environment with gradients cut. Check its learned
+   critic against B's value function.
+6. *First head-to-head.* Evaluation protocol frozen and signed off before any run. Sample
+   efficiency, cost levels, risk aversion, ≥5 seeds, confidence intervals, A and B in every table.
+7. *Realistic market model.* Stochastic volatility, calibration, parameter randomisation.
+8. *Historical data.* Replay, block bootstrap, chronological splits with embargo, causal
+   calibration.
+9. *Write-up.* Pre-registered hypotheses, full benchmark, paper.
+
+Further out, not committed: constrained and multi-objective variants (Pareto frontier by
+~vmap~ over the scalarisation weights), model-risk sensitivities (differentiating trained
+performance w.r.t. calibration parameters), live deployment behind a feature-parity test.
+
+* Concept notes to write as we go
+
+Each at most a page, in ~docs/notes/~: intuition, the equation, where it lives in the code, one
+reference. Markdown, because they are site pages (AGENTS.md §7): code in them is a
+~pymdownx.snippets~ include of the real file or a ~markdown-exec~ block, never a hand-copy.
+Derivations and dead ends go to ~lab/~ in org and stay there unless they graduate.
+
+- With M0: ~control-rl-rosetta.md~ — the same object under two vocabularies:
+  state/observation, control/action, value function/Bellman, dynamic programming
+  principle/TD learning, verification theorem/policy evaluation. Write this *first*; learning
+  control and RL as one subject with two dialects halves the reading load.
+  Then ~mdp-basics.md~, ~policy-gradients.md~, ~score-vs-pathwise.md~, ~gae.md~, ~ppo.md~.
+- ~delta-hedging.md~, ~pnl-accounting.md~ — with the environment.
+- ~risk-measures.md~, ~deep-hedging.md~ — with arm C.
+- ~dp-with-costs.md~, ~no-trade-band.md~ — with arm B.
+
+* How this file grows
+
+- The vision, the four arms and the architecture are stable. Change them only deliberately.
+- This file holds the *future* only. Closing a milestone means: write its entry in
+  ~MILESTONES.org~ (what landed, what it was verified against), *delete it from here*, then
+  specify the next one. Never leave a finished milestone in this file marked DONE — a roadmap
+  that accumulates history stops saying what is still true.
+- Exactly one milestone is specified at a time. Closing one includes writing the next.
+- Each milestone states its exit tests before work starts. "Done" means those pass.
+- Anything checkable mechanically becomes a test, a lint rule or a hook — not a line here.
+- Keep the direction list as one-liners. Resist expanding items before their turn.

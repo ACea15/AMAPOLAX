@@ -1,0 +1,40 @@
+#+TITLE: AMAPOLAX — Milestones
+#+SUBTITLE: what landed and what it was verified against
+#+STARTUP: overview
+
+What has been built, newest first. One entry per milestone, written when the milestone closes
+and its entry is deleted from ~ROADMAP.org~. Append-only: fix a wrong entry by adding a
+later one, never by rewriting history.
+
+This is not a commit log — ~git log~ is that. What goes here is what git cannot record: which
+exit tests passed, against which reference, to what tolerance, and on which commits. It is the
+provenance trail for the write-up.
+
+Each entry:
+
+#+begin_example
+* M<n> — <title>                                    <YYYY-MM-DD>
+:PROPERTIES:
+:amapolax: <short sha>
+:valax:    <short sha>
+:END:
+
+** Landed
+- what now exists, in one line each
+
+** Verified
+- <exit test> — <the reference it was checked against> — <result, with the number>
+- ...
+
+** Runs
+- runs/<folder> — <what it shows>
+
+** Notes and decisions
+- docs/notes/<file>, docs/adr/<file>
+
+** Surprises
+- anything that contradicted what the roadmap expected. Leave it here even once understood.
+#+end_example
+
+The *Verified* and *Surprises* sections are the point of the file. An entry with a full
+*Landed* list and an empty *Verified* list means the milestone did not actually close.

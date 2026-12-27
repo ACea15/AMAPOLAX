@@ -1,0 +1,19 @@
+# never committed without the owner's approval (AGENTS.md §4)
+data/
+runs/
+
+# python and tooling
+__pycache__/
+*.egg-info/
+.venv/
+.venv-refs/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+site/
+
+# emacs
+*~
+\#*\#
+.#*
+*.~undo-tree~
